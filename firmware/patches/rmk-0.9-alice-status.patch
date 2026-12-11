@@ -1,0 +1,75 @@
+diff --git a/rmk/src/ble/mod.rs b/rmk/src/ble/mod.rs
+index be2bd1f79..99c927693 100644
+--- a/rmk/src/ble/mod.rs
++++ b/rmk/src/ble/mod.rs
+@@ -1,3 +1,5 @@
++use core::sync::atomic::{AtomicBool, Ordering};
++
+ #[cfg(feature = "subrating")]
+ use bt_hci::cmd::le::LeSubrateRequest;
+ use bt_hci::cmd::le::{LeReadLocalSupportedFeatures, LeSetPhy};
+@@ -58,6 +60,13 @@ pub(crate) mod sleep;
+ #[cfg(all(feature = "subrating", feature = "_no_subrating"))]
+ compile_error!("You may not enable feature `subrating` on unsupported platforms!");
+ 
++static OPEN_PAIRING: AtomicBool = AtomicBool::new(false);
++
++/// During Advertising, true when the active slot is empty and still waiting for a peer.
++pub fn waiting_for_new_peer() -> bool {
++    OPEN_PAIRING.load(Ordering::Relaxed)
++}
++
+ /// Max number of connections of a keyboard's BLE stack; a dongle sizes its
+ /// own — see [`crate::dongle::Dongle`].
+ const CONNECTIONS_MAX: usize = crate::SPLIT_PERIPHERALS_NUM + 1;
+@@ -290,6 +299,7 @@ async fn run_ble_keyboard<
+             // Wait for 10ms to ensure the USB is checked
+             Timer::after_millis(10).await;
+             info!("[adv] advertising");
++            OPEN_PAIRING.store(profile_manager.active_bond_info().is_none(), Ordering::Relaxed);
+             set_ble_state(BleState::Advertising);
+ 
+             match select(
+@@ -323,6 +333,7 @@ async fn run_ble_keyboard<
+                         disconnect(&conn).await;
+                         continue;
+                     }
++                    OPEN_PAIRING.store(false, Ordering::Relaxed);
+                     if let Either::Second(_) = select(
+                         serve_keyboard_connection(
+                             server,
+diff --git a/rmk/src/keyboard.rs b/rmk/src/keyboard.rs
+index 3959c4c83..b93aa0f34 100644
+--- a/rmk/src/keyboard.rs
++++ b/rmk/src/keyboard.rs
+@@ -60,7 +60,7 @@ pub(crate) static LOCK_LED_STATES: core::sync::atomic::AtomicU8 = core::sync::at
+ /// Updated by `run_led_reader` whenever the host sends a SET_REPORT for LEDs;
+ /// host services read it synchronously instead of subscribing to
+ /// [`LedIndicatorEvent`](crate::event::LedIndicatorEvent).
+-pub(crate) fn current_led_indicator() -> LedIndicator {
++pub fn current_led_indicator() -> LedIndicator {
+     LedIndicator::from_bits(LOCK_LED_STATES.load(core::sync::atomic::Ordering::Relaxed))
+ }
+ 
+diff --git a/rmk/src/state.rs b/rmk/src/state.rs
+index c25340aea..37bb637ea 100644
+--- a/rmk/src/state.rs
++++ b/rmk/src/state.rs
+@@ -19,7 +19,7 @@ pub(crate) fn active_transport() -> Option<ConnectionType> {
+     CONNECTION_STATUS.lock(|c| c.get().decide_active())
+ }
+ 
+-pub(crate) fn current_connection_status() -> ConnectionStatus {
++pub fn current_connection_status() -> ConnectionStatus {
+     CONNECTION_STATUS.lock(|c| c.get())
+ }
+ 
+@@ -66,6 +66,8 @@ pub(crate) fn update_status(f: impl FnOnce(&mut ConnectionStatus)) {
+     if prev_active != new_active
+         && let Some(prev_active) = prev_active
+     {
++        // Lock reports belong to the previous host until the new one sends SET_REPORT.
++        crate::keyboard::LOCK_LED_STATES.store(0, core::sync::atomic::Ordering::Relaxed);
+         // Drain after the commit so any producer racing past the mutex reads
+         // the new state and routes to the new channel rather than the one
+         // about to be cleared.

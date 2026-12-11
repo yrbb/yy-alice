@@ -1,0 +1,9 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[env]
+KEYBOARD_TOML_PATH = { value = "keyboard.toml", relative = true }
+DEFMT_LOG = "warn"
+# Keep existing Alice PCB1 bonds and settings across compatible firmware updates.
+RMK_STORAGE_COMPAT_HASH = "5187b990"
+RMK_ALICE_FN_LAYOUT = "1"

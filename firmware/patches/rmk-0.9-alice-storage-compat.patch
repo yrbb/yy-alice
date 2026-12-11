@@ -1,0 +1,23 @@
+diff --git a/rmk/build.rs b/rmk/build.rs
+index f887a3f4e..3d464f9c2 100644
+--- a/rmk/build.rs
++++ b/rmk/build.rs
+@@ -11,6 +11,7 @@ fn main() {
+     common::set_target_cfgs(&mut cfgs);
+ 
+     println!("cargo:rerun-if-changed=build.rs");
++    println!("cargo:rerun-if-env-changed=RMK_STORAGE_COMPAT_HASH");
+ 
+     // Compute build hash and write to constants.rs
+     let build_hash = compute_build_hash();
+@@ -23,6 +24,10 @@ fn main() {
+     fs::write(&dest_path, constants).expect("Failed to write constants.rs file");
+ }
+ fn compute_build_hash() -> u32 {
++    if let Ok(hash) = env::var("RMK_STORAGE_COMPAT_HASH") {
++        return u32::from_str_radix(&hash, 16).expect("RMK_STORAGE_COMPAT_HASH must be a u32 in hex");
++    }
++
+     // Get the short hash of the latest Git commit. Use "unknown" if it fails
+     let commit_id = Command::new("git")
+         .args(["rev-parse", "--short", "HEAD"])

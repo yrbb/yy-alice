@@ -1,0 +1,5 @@
+/rmk/
+/firmware/target/
+/firmware/dist/
+/outputs/
+.DS_Store
